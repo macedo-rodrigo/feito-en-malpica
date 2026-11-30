@@ -1,6 +1,6 @@
 ---
-name: Nadia
-workshop: Nadia3DDD - Prueba
+name: Nadiaaaaaaaaa
+workshop: Nadia3Ddddd
 craft: 3d-printing
 featured: true
 order: 99

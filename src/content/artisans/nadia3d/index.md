@@ -1,66 +1,40 @@
 ---
-# FICHA INCOMPLETA. Non publicar sen cambiar isto:
-#   name      falta o apelido
-#   location  falta a rúa do obradoiro
-#   contact   os tres son marcadores en rangos NON asignados: non chegan
-#             a ningún sitio. Poñer os reais.
-#   shipping  posto en `false` por precaución. Confirmar con Nadia.
-#   photo     é unha foto dunha peza, non un retrato. Cambiar por perfil.jpg
-#             cando chegue a foto do obradoiro.
-#   prezos    os tres están como "consultar" ata saber canto custan.
 name: Nadia
-workshop: Nadia3D
+workshop: Nadia3DDD - Prueba
 craft: 3d-printing
 featured: true
-order: 1
-summary: >-
-  Impresión 3D en Malpica: figuras articuladas, miniaturas pintadas a man
-  e pezas por encargo.
+order: 99
+summary: "Impresión 3D en Malpica: figuras articuladas, miniaturas pintadas a man e pezas por encargo."
 photo:
-  src: perfil.jpg
-  alt: >-
-    Un polbo articulado impreso en 3D, en filamento tornasolado azul e
-    dourado, apoiado no bordo dunha mesa branca.
+  src: perfil.xDgMcwAI.jpg
+  alt: Un polbo articulado impreso en 3D, en filamento tornasolado azul e dourado, apoiado no bordo dunha mesa branca.
 location:
   address: Malpica de Bergantiños
 contact:
+  email: ola@nadia3d.example
   phone: "+34981000000"
   whatsapp: "+34600000000"
-  email: ola@nadia3d.example
 social: []
 commissions: true
 shipping: false
 pieces:
   - id: polbo-articulado
-    image: pulpo-articulado.jpg
-    alt: >-
-      Polbo articulado impreso en 3D coas oito patas estendidas sobre unha
-      mesa branca, en filamento que vai do azul ao verde e ao dourado.
+    image: pulpo-articulado.oGobIXPw.jpg
+    alt: Polbo articulado impreso en 3D coas oito patas estendidas sobre unha mesa branca, en filamento que vai do azul ao verde e ao dourado.
     title: Polbo articulado
-    description: >-
-      As oito patas móvense unha a unha, así que se pode deixar na postura
-      que se queira. Vai en filamento seda: cambia de cor segundo como lle
-      dea a luz.
+    description: "As oito patas móvense unha a unha, así que se pode deixar na postura que se queira. Vai en filamento seda: cambia de cor segundo como lle dea a luz."
     price: null
   - id: hollow-knight-grande
-    image: hollow-knight-grande.jpg
-    alt: >-
-      Figura branca e negra do Cabaleiro Oco cunha capa azul, cun aguillón
-      na man, sobre unha base de rocha gris.
+    image: hollow-knight-grande.BjAPYngC.jpg
+    alt: Figura branca e negra do Cabaleiro Oco cunha capa azul, cun aguillón na man, sobre unha base de rocha gris.
     title: Figura grande do Cabaleiro Oco
-    description: >-
-      Impresa e pintada a man peza a peza, coa capa azul e o aguillón
-      aparte. Vai sobre unha base de rocha para deixar de pé.
+    description: Impresa e pintada a man peza a peza, coa capa azul e o aguillón aparte. Vai sobre unha base de rocha para deixar de pé.
     price: null
   - id: hollow-knight-pequena
-    image: hollow-knight-pequena.jpg
-    alt: >-
-      Figura pequena do Cabaleiro Oco cunha capa gris, sobre unha peana
-      redonda negra, sostida na palma da man.
+    image: hollow-knight-pequena.LWwrp5qD.jpg
+    alt: Figura pequena do Cabaleiro Oco cunha capa gris, sobre unha peana redonda negra, sostida na palma da man.
     title: Figura pequena do Cabaleiro Oco
-    description: >-
-      A mesma figura en pequeno, coa capa gris e a peana redonda. Cabe na
-      man e pesa case nada.
+    description: A mesma figura en pequeno, coa capa gris e a peana redonda. Cabe na man e pesa case nada.
     price: null
 ---
 

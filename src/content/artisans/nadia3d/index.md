@@ -1,28 +1,28 @@
 ---
-name: Nadiaaaaaaaaa
-workshop: Nadia3Ddddd
+name: naria3D
+workshop: naria3D
 craft: 3d-printing
 featured: true
 order: 99
-summary: "Impresión 3D en Malpica: figuras articuladas, miniaturas pintadas a man e pezas por encargo."
+summary: "Impresión 3D:  figuras, fotos, mascaras e todo o que se che ocurra"
 photo:
   src: perfil.xDgMcwAI.jpg
-  alt: Un polbo articulado impreso en 3D, en filamento tornasolado azul e dourado, apoiado no bordo dunha mesa branca.
+  alt: Logo de NARIA3D
 location:
   address: Malpica de Bergantiños
 contact:
-  email: ola@nadia3d.example
-  phone: "+34981000000"
-  whatsapp: "+34600000000"
+  email: dariopampin@icloud.com
+  phone: "+34676923516"
+  whatsapp: "+34676923516"
 social: []
 commissions: true
 shipping: false
 pieces:
-  - id: polbo-articulado
+  - id: balealugris
     image: pulpo-articulado.oGobIXPw.jpg
-    alt: Polbo articulado impreso en 3D coas oito patas estendidas sobre unha mesa branca, en filamento que vai do azul ao verde e ao dourado.
-    title: Polbo articulado
-    description: "As oito patas móvense unha a unha, así que se pode deixar na postura que se queira. Vai en filamento seda: cambia de cor segundo como lle dea a luz."
+    alt: Un dos simbolos representativos de Malpica
+    title: Balea Lugrís
+    description: Réplica da balea de Lugrís situada na entrada do porto
     price: null
   - id: hollow-knight-grande
     image: hollow-knight-grande.BjAPYngC.jpg
@@ -38,11 +38,4 @@ pieces:
     price: null
 ---
 
-**Nadia3D** é un obradoiro de impresión 3D en Malpica. De aquí saen dúas
-clases de cousas. Por unha banda, figuras articuladas: móvense nada máis
-collelas, peza a peza, sen parafusos nin pegamento. Pola outra, miniaturas
-que se pintan a man unha a unha, cos detalles postos con pincel fino.
-
-Case todo o traballo é por encargo. Se hai unha peza que che gusta pero a
-queres noutro tamaño, noutra cor ou cun detalle cambiado, dise e faise.
-Tamén se poden levantar pezas a partir dunha foto ou dun debuxo.
+**naria3D** un neno grande divirtindose.Un recordo,un lugar,unha persoa...o que precises. Mediante a impresion 3d facemos unha recreacion dese momento,aparte de calquera cousa que poidas necesitar

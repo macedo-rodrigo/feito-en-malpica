@@ -52,7 +52,8 @@ const piece = z.object({
   /** Stable key used to attach translations to this piece. Never reuse one. */
   id: z.string().regex(/^[a-z0-9-]+$/, 'Lowercase letters, numbers and hyphens only'),
   title: z.string().min(2),
-  description: z.string().min(10),
+  /** Optional: a photograph and a title already say most of it. */
+  description: blank(z.string().min(10).optional()),
   /**
    * Price in euros, or null for "ask". Written as a number so it can be
    * formatted per locale rather than baked into the text.
@@ -72,7 +73,8 @@ const artisans = defineCollection({
     z
       .object({
         name: z.string().min(2),
-        workshop: z.string().min(2),
+        /** Optional: plenty of people work under their own name alone. */
+        workshop: blank(z.string().min(2).optional()),
         craft: z.enum(CRAFTS),
         /** Shown on the home page. Keep this to three or so artisans. */
         featured: z.boolean().default(false),
@@ -86,11 +88,18 @@ const artisans = defineCollection({
           // repeat of the name: the build fails if someone forgets.
           alt: z.string().min(15),
         }),
-        location: z.object({
-          address: z.string().min(5),
-          directions: blank(z.string().optional()),
-          mapUrl: blank(z.url().optional()),
-        }),
+        /**
+         * All optional. A workshop with a street door is worth publishing,
+         * but plenty of people work from home and would rather not say
+         * where that is. The whole block disappears when it is empty.
+         */
+        location: z
+          .object({
+            address: blank(z.string().min(5).optional()),
+            directions: blank(z.string().optional()),
+            mapUrl: blank(z.url().optional()),
+          })
+          .default({}),
         contact: z.object({
           phone: blank(e164.optional()),
           whatsapp: blank(e164.optional()),
@@ -109,7 +118,25 @@ const artisans = defineCollection({
         commissions: z.boolean(),
         shipping: z.boolean(),
         pieces: z
-          .array(piece.extend({ image: image(), alt: z.string().min(15) }))
+          .array(
+            piece.extend({
+              image: image(),
+              alt: z.string().min(15),
+              /**
+               * Up to two more angles of the same piece. The first image
+               * above is the one that represents it in listings; these only
+               * ever show on the artisan's own page.
+               *
+               * Their descriptions are optional: the page falls back to
+               * naming the piece and saying it is another view, which is
+               * true and better than an empty alt.
+               */
+              views: z
+                .array(z.object({ src: image(), alt: blank(z.string().optional()) }))
+                .max(2)
+                .default([]),
+            }),
+          )
           .min(1, 'An artisan needs at least one piece in the gallery'),
       })
       .refine(

@@ -15,6 +15,17 @@ export interface FieldError {
   message: string;
 }
 
+/** One of the extra angles: the same shape as the main photograph. */
+export interface PieceViewInput {
+  /** Existing file name, kept when no new photograph is uploaded. */
+  image: string;
+  alt: string;
+  upload?: File;
+}
+
+/** How many extra angles a piece may carry, on top of the main one. */
+export const MAX_EXTRA_VIEWS = 2;
+
 export interface PieceInput {
   id: string;
   title: string;
@@ -25,6 +36,8 @@ export interface PieceInput {
   image: string;
   /** New upload, if any. */
   upload?: File;
+  /** Up to MAX_EXTRA_VIEWS further angles of the same piece. */
+  views: PieceViewInput[];
 }
 
 export interface ArtisanInput {
@@ -67,61 +80,127 @@ export function slugify(value: string): string {
     .slice(0, 60);
 }
 
-/** Keeps an uploaded file name predictable and safe to put in a URL. */
-export function safeFileName(original: string, fallback: string): string {
-  const dot = original.lastIndexOf('.');
-  const base = dot > 0 ? original.slice(0, dot) : original;
-  const ext = (dot > 0 ? original.slice(dot + 1) : 'jpg').toLowerCase();
-  const allowed = ['jpg', 'jpeg', 'png', 'webp', 'avif'];
-  const extension = allowed.includes(ext) ? ext : 'jpg';
+/** The formats the site's image pipeline can actually read. */
+export const ALLOWED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'avif'] as const;
+
+export function extensionOf(fileName: string): string {
+  const dot = fileName.lastIndexOf('.');
+  return dot > 0 ? fileName.slice(dot + 1).toLowerCase() : '';
+}
+
+/**
+ * Keeps an uploaded file name predictable and safe to put in a URL.
+ *
+ * Returns null for a format the build cannot read, rather than renaming it
+ * to .jpg and hoping. That rename is how a HEIC straight off an iPhone used
+ * to reach the repository calling itself a JPEG: the commit went through,
+ * and the site then failed to rebuild, minutes later, somewhere else. The
+ * form rejects those before they get here; this is the backstop.
+ */
+export function safeFileName(original: string, fallback: string): string | null {
+  const extension = extensionOf(original);
+  if (!(ALLOWED_EXTENSIONS as readonly string[]).includes(extension)) return null;
+  const base = original.slice(0, original.lastIndexOf('.'));
   return `${slugify(base) || fallback}.${extension}`;
 }
 
-export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+/**
+ * Netlify buffers the whole request and caps it at 6 MB, and a binary body
+ * travels base64-encoded, which costs about a third more. That leaves
+ * roughly 4.5 MB for every photograph in the form put together - not per
+ * photograph. These two caps sit under that with room for the text fields.
+ *
+ * In practice the browser shrinks each photograph to a few hundred KB
+ * before it is ever sent, so these are a backstop rather than the rule.
+ */
+export const MAX_UPLOAD_BYTES = 2.5 * 1024 * 1024;
+export const MAX_TOTAL_UPLOAD_BYTES = 4 * 1024 * 1024;
+
+/** "1,8 MB", for a message someone has to act on. */
+export function megabytes(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+}
 
 export function validate(input: ArtisanInput): FieldError[] {
   const errors: FieldError[] = [];
   const add = (field: string, message: string) => errors.push({ field, message });
 
-  if (!SLUG.test(input.slug)) {
-    add('slug', 'O enderezo só pode levar minúsculas, números e guións.');
+  /**
+   * The address of the page is built from the name, so it is only worth
+   * mentioning once there is a name to build it from. Otherwise an empty
+   * form complains about a field nobody filled in and cannot see.
+   */
+  if (!SLUG.test(input.slug) && input.name.trim().length >= 2) {
+    add(
+      'slug',
+      'Con ese nome non se pode construír o enderezo da ficha. Escribe o nome do obradoiro, ou o nome con letras normais.',
+    );
   }
-  if (input.name.trim().length < 2) add('name', 'Fai falla un nome.');
-  if (input.workshop.trim().length < 2) add('workshop', 'Fai falla o nome do obradoiro.');
-  if (!(CRAFTS as readonly string[]).includes(input.craft)) add('craft', 'Escolle un oficio.');
+  if (input.name.trim().length < 2) {
+    add('name', 'Escribe o nome e os apelidos da persoa. Por exemplo: María Varela Souto.');
+  }
+  if (input.workshop.trim() && input.workshop.trim().length < 2) {
+    add('workshop', 'Ou escribes o nome do obradoiro enteiro, ou déixao baleiro.');
+  }
+  if (!(CRAFTS as readonly string[]).includes(input.craft)) {
+    add('craft', 'Escolle un oficio na lista.');
+  }
 
   const summary = input.summary.trim();
-  if (summary.length < 20 || summary.length > 200) {
-    add('summary', `O resumo ten que ter entre 20 e 200 caracteres (agora ten ${summary.length}).`);
+  if (summary.length === 0) {
+    add('summary', 'Escribe unha ou dúas liñas sobre o artesán: é o que se le na lista e o que sae en Google.');
+  } else if (summary.length < 20) {
+    add('summary', `Quédanlle ${20 - summary.length} caracteres para chegar ao mínimo de 20.`);
+  } else if (summary.length > 200) {
+    add('summary', `Sóbranlle ${summary.length - 200} caracteres: o máximo son 200.`);
   }
 
-  if (!input.photo && !input.photoUpload) add('photoUpload', 'Fai falla unha foto de perfil.');
-  if (input.photoAlt.trim().length < 15) {
-    add('photoAlt', 'Describe a foto de perfil: polo menos 15 caracteres.');
+  if (!input.photo && !input.photoUpload) {
+    add('photoUpload', 'Escolle unha foto de perfil. Vale unha do artesán ou do seu obradoiro.');
+  }
+  if (input.photoAlt.trim().length === 0) {
+    add('photoAlt', 'Conta o que se ve na foto, para quen non pode vela. Por exemplo: «unha muller xunto a unha impresora 3D no seu obradoiro».');
+  } else if (input.photoAlt.trim().length < 15) {
+    add('photoAlt', 'Un pouco máis: fan falla 15 caracteres como mínimo para que sirva de algo.');
   }
 
-  if (input.address.trim().length < 5) add('address', 'Fai falla un enderezo.');
+  if (input.address.trim() && input.address.trim().length < 5) {
+    add('address', 'Ou escribes o enderezo enteiro, ou déixao baleiro: non é obrigatorio.');
+  }
   if (input.mapUrl.trim() && !/^https?:\/\//.test(input.mapUrl.trim())) {
-    add('mapUrl', 'A ligazón ao mapa ten que empezar por http:// ou https://');
+    add('mapUrl', 'Pega a ligazón enteira do mapa, a que empeza por https://');
   }
 
-  if (!EMAIL.test(input.email.trim())) add('email', 'Fai falla un correo válido.');
+  // At least one way to reach them. Which one is up to the artisan: the
+  // schema asks the same, and a page with no contact at all is pointless.
+  const contacts = [input.email, input.phone, input.whatsapp].filter((value) => value.trim());
+  if (contacts.length === 0) {
+    add('contact', 'Fai falla polo menos unha forma de contacto: correo, teléfono ou WhatsApp. Chega con unha.');
+  }
+  if (input.email.trim() && !EMAIL.test(input.email.trim())) {
+    add('email', 'Iso non parece un correo. Ten que levar unha arroba e un punto: nome@exemplo.gal');
+  }
   for (const [field, value] of [
     ['phone', input.phone],
     ['whatsapp', input.whatsapp],
   ] as const) {
     if (value.trim() && !E164.test(value.trim())) {
-      add(field, 'Con prefixo do país e sen espazos. Por exemplo: +34981000000');
+      add(
+        field,
+        'Co prefixo do país e todo seguido, sen espazos nin guións. Por exemplo: +34981234567',
+      );
     }
   }
   if (input.website.trim() && !/^https?:\/\//.test(input.website.trim())) {
-    add('website', 'A web ten que empezar por http:// ou https://');
+    add('website', 'Pega a dirección enteira, empezando por https://');
   }
   if (input.instagram.trim() && !/^https?:\/\//.test(input.instagram.trim())) {
-    add('instagram', 'A ligazón de Instagram ten que empezar por https://');
+    add('instagram', 'Pega a dirección enteira do perfil, empezando por https://instagram.com/');
   }
 
-  if (input.pieces.length === 0) add('pieces', 'Fai falla polo menos unha peza.');
+  if (input.pieces.length === 0) {
+    add('pieces', 'Fai falla polo menos unha peza: unha foto e un título chegan.');
+  }
 
   const seen = new Set<string>();
   input.pieces.forEach((piece, i) => {
@@ -133,25 +212,60 @@ export function validate(input: ArtisanInput): FieldError[] {
     }
     seen.add(piece.id);
 
-    if (piece.title.trim().length < 2) add(`${where}.title`, 'Fai falla un título.');
-    if (piece.description.trim().length < 10) {
-      add(`${where}.description`, 'A descrición é demasiado curta.');
+    if (piece.title.trim().length < 2) {
+      add(`${where}.title`, 'Ponlle nome á peza. Por exemplo: Polbo articulado.');
     }
-    if (piece.alt.trim().length < 15) {
-      add(`${where}.alt`, 'Describe a foto: polo menos 15 caracteres.');
+    if (piece.description.trim() && piece.description.trim().length < 10) {
+      add(`${where}.description`, 'Ou escribes unha liña enteira, ou déixao baleiro: non é obrigatorio.');
     }
-    if (!piece.image && !piece.upload) add(`${where}.upload`, 'Fai falla unha foto.');
+    if (piece.alt.trim().length === 0) {
+      add(`${where}.alt`, 'Conta o que se ve na foto, para quen non pode vela.');
+    } else if (piece.alt.trim().length < 15) {
+      add(`${where}.alt`, 'Un pouco máis: fan falla 15 caracteres como mínimo.');
+    }
+    if (!piece.image && !piece.upload) {
+      add(`${where}.upload`, 'Escolle unha foto da peza.');
+    }
 
     const price = piece.price.trim().replace(',', '.');
     if (price && !(Number(price) > 0)) {
-      add(`${where}.price`, 'O prezo ten que ser un número maior que cero, ou estar baleiro.');
+      add(`${where}.price`, 'Só o número, sen o símbolo do euro. Déixao baleiro e porá «Consultar».');
     }
   });
 
-  for (const upload of [input.photoUpload, ...input.pieces.map((p) => p.upload)]) {
-    if (upload && upload.size > MAX_UPLOAD_BYTES) {
-      add('upload', `A foto "${upload.name}" pasa de 8 MB. Faina máis pequena.`);
+  // Photographs: the format first, then the size. Both are rejected here
+  // rather than at build time, which happens minutes later and elsewhere.
+  const uploads = [
+    ...(input.photoUpload ? [{ field: 'photoUpload', file: input.photoUpload }] : []),
+    ...input.pieces.flatMap((piece, i) => [
+      ...(piece.upload ? [{ field: `pieces.${i}.upload`, file: piece.upload }] : []),
+      ...piece.views.flatMap((view, v) =>
+        view.upload ? [{ field: `pieces.${i}.views.${v}.upload`, file: view.upload }] : [],
+      ),
+    ]),
+  ];
+
+  let total = 0;
+  for (const { field, file } of uploads) {
+    total += file.size;
+    const extension = extensionOf(file.name);
+    if (!(ALLOWED_EXTENSIONS as readonly string[]).includes(extension)) {
+      add(
+        field,
+        extension === 'heic' || extension === 'heif'
+          ? `«${file.name}» é un HEIC, o formato que usa o iPhone por defecto, e a web non o entende. No iPhone: Axustes › Cámara › Formatos › «Máis compatible», e volve sacala. Ou mándaa por WhatsApp a ti mesmo e garda a que chega, que xa vén en JPG.`
+          : `«${file.name}» non é unha imaxe que a web poida ler. Valen JPG, PNG, WEBP e AVIF.`,
+      );
+    } else if (file.size > MAX_UPLOAD_BYTES) {
+      add(field, `«${file.name}» ocupa ${megabytes(file.size)} e o tope por foto é ${megabytes(MAX_UPLOAD_BYTES)}.`);
     }
+  }
+
+  if (total > MAX_TOTAL_UPLOAD_BYTES) {
+    add(
+      'upload',
+      `Entre todas, as fotos ocupan ${megabytes(total)}, e de golpe non caben máis de ${megabytes(MAX_TOTAL_UPLOAD_BYTES)}. Garda o que levas, e engade as pezas que faltan nunha segunda vez.`,
+    );
   }
 
   return errors;
@@ -170,13 +284,15 @@ function clean<T extends Record<string, unknown>>(object: T): Partial<T> {
  */
 export function toMarkdown(
   input: ArtisanInput,
-  images: { photo: string; pieces: string[] },
+  images: { photo: string; pieces: { image: string; views: string[] }[] },
 ): string {
   const order = Number(input.order);
 
   const frontmatter = {
     name: input.name.trim(),
-    workshop: input.workshop.trim(),
+    // Optional fields are left out of the file entirely rather than written
+    // as "", which is what the schema's blank() would otherwise have to undo.
+    ...(input.workshop.trim() ? { workshop: input.workshop.trim() } : {}),
     craft: input.craft,
     featured: input.featured,
     order: Number.isFinite(order) ? order : 99,
@@ -200,13 +316,23 @@ export function toMarkdown(
     shipping: input.shipping,
     pieces: input.pieces.map((piece, i) => {
       const price = piece.price.trim().replace(',', '.');
+      const resolved = images.pieces[i] ?? { image: piece.image, views: [] };
+
+      // Only the angles that actually ended up with a file. A view whose
+      // photograph was never chosen is a row the editor left alone.
+      const views = piece.views
+        .map((view, v) => ({ src: resolved.views[v] ?? '', alt: view.alt.trim() }))
+        .filter((view) => view.src)
+        .map((view) => (view.alt ? view : { src: view.src }));
+
       return {
         id: piece.id,
-        image: images.pieces[i],
+        image: resolved.image,
         alt: piece.alt.trim(),
         title: piece.title.trim(),
-        description: piece.description.trim(),
+        ...(piece.description.trim() ? { description: piece.description.trim() } : {}),
         price: price ? Number(price) : null,
+        ...(views.length > 0 ? { views } : {}),
       };
     }),
   };

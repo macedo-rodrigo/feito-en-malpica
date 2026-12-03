@@ -44,7 +44,7 @@ const preview = artisan.pieces.slice(0, 4);
     <h3 class="spotlight__name">
       <a href={href}>{artisan.name}</a>
     </h3>
-    <p class="spotlight__workshop">{artisan.workshop}</p>
+    {artisan.workshop && <p class="spotlight__workshop">{artisan.workshop}</p>}
 
     <p class="spotlight__summary">{artisan.summary}</p>
 

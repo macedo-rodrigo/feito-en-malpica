@@ -20,20 +20,25 @@ export interface LocalizedPiece {
   image: ArtisanEntry['data']['pieces'][number]['image'];
   alt: string;
   title: string;
-  description: string;
+  description?: string;
   price: number | null;
+  /**
+   * Further angles of the same piece, shown only on the artisan's page.
+   * A blank `alt` is filled in by the view, which knows the locale.
+   */
+  views: { src: ArtisanEntry['data']['pieces'][number]['image']; alt?: string }[];
 }
 
 export interface LocalizedArtisan {
   slug: string;
   name: string;
-  workshop: string;
+  workshop?: string;
   craft: Craft;
   featured: boolean;
   order: number;
   summary: string;
   photo: { src: ArtisanEntry['data']['photo']['src']; alt: string };
-  location: { address: string; directions?: string; mapUrl?: string };
+  location: { address?: string; directions?: string; mapUrl?: string };
   contact: ArtisanEntry['data']['contact'];
   social: ArtisanEntry['data']['social'];
   commissions: boolean;
@@ -84,6 +89,9 @@ function localize(
         title: override?.title ?? piece.title,
         description: override?.description ?? piece.description,
         price: piece.price,
+        // An alt left blank is filled in at render time, where the locale
+        // is known: these files carry facts, not interface wording.
+        views: piece.views,
       };
     }),
     body: translation ?? artisan,

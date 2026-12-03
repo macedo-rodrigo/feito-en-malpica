@@ -130,10 +130,58 @@ un token válido y te quedarás en la pantalla de error al guardar.
 | Pantalla | Qué hace |
 | --- | --- |
 | **Panel** | La lista de artesanos, con botón para añadir otro. |
-| **Ficha** | Nombre, taller, oficio, resumen, texto largo, foto de perfil, contacto, dirección y las piezas con foto y precio. |
+| **Ficha** | Nombre, taller, oficio, resumen, texto largo, foto de perfil, contacto, dirección y las piezas con sus fotos y precio. |
 
 Las fotos se suben desde el formulario y se guardan en la carpeta del
 artesano. Deja el precio vacío y en la web pondrá «Consultar».
+
+### Qué es obligatorio
+
+Solo lo que deja la ficha coja si falta:
+
+- Nombre, oficio y resumen corto.
+- Foto de perfil, y la descripción de esa foto.
+- **Una** forma de contacto: correo, teléfono o WhatsApp. Cualquiera vale.
+- Al menos una pieza, con foto, título y la descripción de la foto.
+
+Todo lo demás —nombre del taller, texto largo, dirección, cómo llegar, mapa,
+web, Instagram, descripción de cada pieza, precio— se puede dejar vacío, y
+entonces no aparece en la web. No queda un hueco ni un botón roto.
+
+Las descripciones de las fotos no son opcionales porque son lo que lee en voz
+alta un lector de pantalla. Un `alt` vacío deja la foto muda.
+
+### Las fotos
+
+Cada pieza admite **hasta tres fotos**: la primera es la que la representa en
+los listados, y las otras dos son otros ángulos, que en la ficha aparecen con
+unos números debajo para ir pasando. Las descripciones de la segunda y la
+tercera son opcionales: si faltan, la web escribe «*título*, vista 2».
+
+| | |
+| --- | --- |
+| Formatos | JPG, PNG, WEBP y AVIF. **HEIC no**, y el formulario lo dice al elegirlo. |
+| Recorte | Perfil a 4:5 (mejor vertical). Piezas en cuadrado. |
+| Tamaño | No hay que encogerlas a mano: el navegador lo hace antes de enviarlas. |
+
+**Por qué se encogen en el navegador.** Netlify almacena la petición entera y
+la corta en 6 MB, y un cuerpo binario viaja en base64, que ocupa un tercio
+más: quedan unos 4,5 MB para **todas** las fotos del formulario juntas, no por
+foto. Cuatro fotos recién sacadas del móvil son el triple de eso. El
+formulario las reduce a 1600 px (1200 las de pieza, 1000 los ángulos extra) y
+las reconvierte a WebP, que conserva la transparencia de un logo. Quedan en
+unos cientos de KB cada una, y debajo del selector se ve la miniatura y lo que
+pesa ya.
+
+Si aun así no caben, el servidor lo dice con el total y sugiere guardar y
+seguir en una segunda vez. Y si alguien tiene JavaScript desactivado, no se
+encogen pero el servidor sigue avisando con un mensaje claro en vez de fallar.
+
+**El HEIC.** Es el formato que usa el iPhone por defecto y la web no lo lee.
+Antes el panel le cambiaba la extensión a `.jpg` y lo subía igual: el commit
+entraba, y la reconstrucción del sitio fallaba varios minutos después y en
+otro sitio. Ahora se rechaza al elegir el archivo, con las dos salidas
+(cambiar el formato en los ajustes de la cámara, o pasarla por WhatsApp).
 
 ### Lo que no se puede hacer desde el panel
 

@@ -67,6 +67,8 @@
   "artisan.shippingYes": "Ships orders",
   "artisan.shippingNo": "Collection at the workshop",
   "artisan.priceOnRequest": "On request",
+  "artisan.viewOf": "{title}, view {number}",
+  "artisan.viewSwitch": "Show {title}, view {number}",
   "artisan.priceLabel": "Price",
   "artisan.terms": "Orders and delivery",
   "artisan.viewProfile": "See the full page",

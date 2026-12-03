@@ -46,7 +46,7 @@ const t = useTranslations(locale);
       <a href={pathTo(locale, 'artisans', artisan.slug)}>{artisan.name}</a>
     </h3>
 
-    <p class="card__workshop">{artisan.workshop}</p>
+    {artisan.workshop && <p class="card__workshop">{artisan.workshop}</p>}
     <p class="card__summary">{artisan.summary}</p>
 
     <p class="card__meta">

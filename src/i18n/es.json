@@ -67,6 +67,8 @@
   "artisan.shippingYes": "Hace envíos",
   "artisan.shippingNo": "Recogida en el taller",
   "artisan.priceOnRequest": "Consultar",
+  "artisan.viewOf": "{title}, vista {number}",
+  "artisan.viewSwitch": "Ver {title}, vista {number}",
   "artisan.priceLabel": "Precio",
   "artisan.terms": "Encargos y envíos",
   "artisan.viewProfile": "Ver la ficha",

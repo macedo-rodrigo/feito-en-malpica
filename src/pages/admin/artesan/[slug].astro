@@ -18,6 +18,7 @@ import { CRAFTS } from '../../../content.config';
 import { useTranslations } from '@/i18n/ui';
 import { commitFiles, GitHubError } from '@/lib/github';
 import {
+  MAX_EXTRA_VIEWS,
   safeFileName,
   slugify,
   toMarkdown,
@@ -25,6 +26,7 @@ import {
   type ArtisanInput,
   type FieldError,
   type PieceInput,
+  type PieceViewInput,
 } from '@/lib/artisan-form';
 
 const setup = checkSetup(env());
@@ -70,10 +72,18 @@ function fromExisting(): ArtisanInput {
       existing?.pieces.map((piece) => ({
         id: piece.id,
         title: piece.title,
-        description: piece.description,
+        description: piece.description ?? '',
         alt: piece.alt,
         price: piece.price === null ? '' : String(piece.price),
         image: fileNameOf(piece.image),
+        // Always the full set of rows, so the empty ones are there to
+        // fill in rather than having to be conjured up first.
+        views: Array.from({ length: MAX_EXTRA_VIEWS }, (_, v) => {
+          const view = piece.views[v];
+          return view
+            ? { image: fileNameOf(view.src), alt: view.alt ?? '' }
+            : { image: '', alt: '' };
+        }),
       })) ?? [],
   };
 }
@@ -105,6 +115,15 @@ if (Astro.request.method === 'POST') {
     const keep = String(form.get(`piece-${i}-image`) ?? '').trim();
     if (!title && !keep && !file(`piece-${i}-upload`)) continue;
 
+    const views: PieceViewInput[] = [];
+    for (let v = 0; v < MAX_EXTRA_VIEWS; v += 1) {
+      views.push({
+        image: String(form.get(`piece-${i}-view-${v}-image`) ?? '').trim(),
+        alt: String(form.get(`piece-${i}-view-${v}-alt`) ?? '').trim(),
+        upload: file(`piece-${i}-view-${v}-upload`),
+      });
+    }
+
     pieces.push({
       id: String(form.get(`piece-${i}-id`) ?? '').trim() || slugify(title),
       title,
@@ -113,6 +132,7 @@ if (Astro.request.method === 'POST') {
       price: String(form.get(`piece-${i}-price`) ?? '').trim(),
       image: keep,
       upload: file(`piece-${i}-upload`),
+      views,
     });
   }
 
@@ -152,64 +172,160 @@ if (Astro.request.method === 'POST') {
       const writes: { path: string; content: string | Buffer }[] = [];
       const deletions: string[] = [];
 
-      // Profile photograph.
-      let photoName = input.photo;
-      if (input.photoUpload) {
-        photoName = safeFileName(input.photoUpload.name, 'perfil');
+      /**
+       * Stages one photograph: writes the new file, retires the one it
+       * replaces, and hands back the name to put in the Markdown. Returns
+       * null for a format that cannot be read, which stops the save.
+       */
+      const stage = async (
+        upload: File | undefined,
+        current: string,
+        fallback: string,
+      ): Promise<string | null> => {
+        if (!upload) return current;
+        const name = safeFileName(upload.name, fallback);
+        if (!name) {
+          failure = `Non podo gardar «${upload.name}»: ese formato non o le a web.`;
+          return null;
+        }
         writes.push({
-          path: `${folder}/${photoName}`,
-          content: Buffer.from(await input.photoUpload.arrayBuffer()),
+          path: `${folder}/${name}`,
+          content: Buffer.from(await upload.arrayBuffer()),
         });
-        if (input.photo && input.photo !== photoName) {
-          deletions.push(`${folder}/${input.photo}`);
-        }
-      }
+        if (current && current !== name) deletions.push(`${folder}/${current}`);
+        return name;
+      };
 
-      // One photograph per piece.
-      const pieceNames: string[] = [];
+      const photoName = (await stage(input.photoUpload, input.photo, 'perfil')) ?? input.photo;
+
+      // The main photograph of each piece, then its extra angles.
+      const pieceNames: { image: string; views: string[] }[] = [];
       for (const piece of input.pieces) {
-        if (piece.upload) {
-          const name = safeFileName(piece.upload.name, piece.id);
-          writes.push({
-            path: `${folder}/${name}`,
-            content: Buffer.from(await piece.upload.arrayBuffer()),
-          });
-          if (piece.image && piece.image !== name) deletions.push(`${folder}/${piece.image}`);
-          pieceNames.push(name);
-        } else {
-          pieceNames.push(piece.image);
+        const main = await stage(piece.upload, piece.image, piece.id);
+        if (main === null) break;
+
+        const viewNames: string[] = [];
+        let broken = false;
+        for (const [v, view] of piece.views.entries()) {
+          const name = await stage(view.upload, view.image, `${piece.id}-${v + 2}`);
+          if (name === null) {
+            broken = true;
+            break;
+          }
+          viewNames.push(name);
         }
+        if (broken) break;
+
+        pieceNames.push({ image: main, views: viewNames });
       }
 
-      writes.push({
-        path: `${folder}/index.md`,
-        content: toMarkdown(input, { photo: photoName, pieces: pieceNames }),
-      });
-
-      try {
-        await commitFiles(github, {
-          message: `${isNew ? 'Engadir' : 'Actualizar'} ${input.name} (${input.workshop})\n\nDesde o editor, por ${user}.`,
-          files: writes,
-          // Never delete a file that is also being written in the same commit.
-          deletions: deletions.filter((path) => !writes.some((w) => w.path === path)),
+      // A photograph rejected above means nothing goes at all: a half
+      // written commit would leave the entry pointing at a file that is
+      // not there, and the site would stop building.
+      if (!failure) {
+        writes.push({
+          path: `${folder}/index.md`,
+          content: toMarkdown(input, { photo: photoName, pieces: pieceNames }),
         });
-        return Astro.redirect(`/admin/?gardado=${encodeURIComponent(input.name)}`, 303);
-      } catch (error) {
-        failure =
-          error instanceof GitHubError
-            ? `Non se puido gardar. ${error.message}`
-            : 'Non se puido gardar. Téntao de novo nuns minutos.';
+
+        const who = input.workshop ? `${input.name} (${input.workshop})` : input.name;
+
+        try {
+          await commitFiles(github, {
+            message: `${isNew ? 'Engadir' : 'Actualizar'} ${who}\n\nDesde o editor, por ${user}.`,
+            files: writes,
+            // Never delete a file that is also being written in the same commit.
+            deletions: deletions.filter((path) => !writes.some((w) => w.path === path)),
+          });
+          return Astro.redirect(`/admin/?gardado=${encodeURIComponent(input.name)}`, 303);
+        } catch (error) {
+          failure =
+            error instanceof GitHubError
+              ? `Non se puido gardar. ${error.message}`
+              : 'Non se puido gardar. Téntao de novo nuns minutos.';
+        }
       }
     }
   }
 }
 
 const errorFor = (field: string) => errors.find((e) => e.field === field)?.message;
+
+/**
+ * The summary at the top of the form names each field that needs looking
+ * at and links to it. Without that, "3 campos que revisar" means scrolling
+ * a long form hunting for red text.
+ */
+const LABELS: Record<string, string> = {
+  slug: 'Enderezo da ficha',
+  name: 'Nome e apelidos',
+  workshop: 'Nome do obradoiro',
+  craft: 'Oficio',
+  summary: 'Resumo curto',
+  photoUpload: 'Foto de perfil',
+  photoAlt: 'Que se ve na foto de perfil',
+  contact: 'Como contactar',
+  email: 'Correo',
+  phone: 'Teléfono',
+  whatsapp: 'WhatsApp',
+  website: 'Páxina web',
+  instagram: 'Instagram',
+  address: 'Enderezo do obradoiro',
+  mapUrl: 'Ligazón a un mapa',
+  pieces: 'Pezas',
+  upload: 'As fotos',
+};
+
+const PIECE_LABELS: Record<string, string> = {
+  id: 'Código',
+  title: 'Título',
+  description: 'Descrición',
+  alt: 'Que se ve na foto',
+  price: 'Prezo',
+  upload: 'Foto',
+};
+
+const VIEW_FIELD = /^pieces\.(\d+)\.views\.(\d+)\.upload$/;
+
+function labelFor(field: string): string {
+  const view = VIEW_FIELD.exec(field);
+  if (view) return `Peza ${Number(view[1]) + 1} · Foto ${Number(view[2]) + 2}`;
+
+  const piece = /^pieces\.(\d+)\.(.+)$/.exec(field);
+  if (!piece) return LABELS[field] ?? field;
+  const part = piece[2] ?? '';
+  return `Peza ${Number(piece[1]) + 1} · ${PIECE_LABELS[part] ?? part}`;
+}
+
+/** Where the link in the summary should land. Some errors belong to a
+ * group rather than to one input, so they point at its first field. */
+function anchorFor(field: string): string {
+  const view = VIEW_FIELD.exec(field);
+  if (view) return `piece-${view[1]}-view-${view[2]}-upload`;
+
+  const piece = /^pieces\.(\d+)\.(.+)$/.exec(field);
+  if (piece) return `piece-${piece[1]}-${piece[2]}`;
+  if (field === 'contact') return 'email';
+  if (field === 'upload') return 'photoUpload';
+  if (field === 'slug') return 'name';
+  if (field === 'pieces') return 'piece-0-title';
+  return field;
+}
+
+const describedBy = (field: string) => (errorFor(field) ? `err-${field.replace(/\./g, '-')}` : undefined);
 // One empty row to fill in when there is nothing yet.
 const rows = input.pieces.length > 0 ? input.pieces : [emptyPiece()];
 
 function emptyPiece(): PieceInput {
-  return { id: '', title: '', description: '', alt: '', price: '', image: '' };
+  return {
+    id: '',
+    title: '',
+    description: '',
+    alt: '',
+    price: '',
+    image: '',
+    views: Array.from({ length: MAX_EXTRA_VIEWS }, () => ({ image: '', alt: '' })),
+  };
 }
 ---
 
@@ -221,10 +337,23 @@ function emptyPiece(): PieceInput {
   {failure && <p class="alert" role="alert">{failure}</p>}
   {
     errors.length > 0 && (
-      <p class="alert" role="alert">
-        Hai {errors.length === 1 ? 'un campo' : `${errors.length} campos`} que revisar. Están
-        marcados máis abaixo.
-      </p>
+      <div class="alert" role="alert" id="errors" tabindex="-1">
+        <p class="alert__lead">
+          <strong>
+            {errors.length === 1
+              ? 'Falta unha cousa antes de poder gardar.'
+              : `Faltan ${errors.length} cousas antes de poder gardar.`}
+          </strong>{' '}
+          Non se perdeu nada do que escribiches.
+        </p>
+        <ul class="alert__list">
+          {errors.map((error) => (
+            <li>
+              <a href={`#${anchorFor(error.field)}`}>{labelFor(error.field)}</a> — {error.message}
+            </li>
+          ))}
+        </ul>
+      </div>
     )
   }
 
@@ -234,14 +363,31 @@ function emptyPiece(): PieceInput {
 
       <p class="field">
         <label for="name">Nome e apelidos</label>
-        <input type="text" id="name" name="name" value={input.name} required />
-        {errorFor('name') && <span class="field__error">{errorFor('name')}</span>}
+        <input
+          type="text"
+          id="name"
+          name="name"
+          value={input.name}
+          required
+          aria-invalid={errorFor('name') ? 'true' : undefined}
+          aria-describedby={describedBy('name')}
+        />
+        <span class="field__hint">A persoa, non o negocio.</span>
+        {errorFor('name') && <span class="field__error" id="err-name">{errorFor('name')}</span>}
       </p>
 
       <p class="field">
-        <label for="workshop">Nome do obradoiro</label>
-        <input type="text" id="workshop" name="workshop" value={input.workshop} required />
-        {errorFor('workshop') && <span class="field__error">{errorFor('workshop')}</span>}
+        <label for="workshop">Nome do obradoiro <span class="optional">opcional</span></label>
+        <input
+          type="text"
+          id="workshop"
+          name="workshop"
+          value={input.workshop}
+          aria-invalid={errorFor('workshop') ? 'true' : undefined}
+          aria-describedby={describedBy('workshop')}
+        />
+        <span class="field__hint">A marca ou o taller, se o ten. Moita xente traballa só co seu nome.</span>
+        {errorFor('workshop') && <span class="field__error" id="err-workshop">{errorFor('workshop')}</span>}
       </p>
 
       <p class="field">
@@ -256,21 +402,31 @@ function emptyPiece(): PieceInput {
             ))
           }
         </select>
-        {errorFor('craft') && <span class="field__error">{errorFor('craft')}</span>}
+        {errorFor('craft') && <span class="field__error" id="err-craft">{errorFor('craft')}</span>}
       </p>
 
       <p class="field">
         <label for="summary">Resumo curto</label>
-        <textarea id="summary" name="summary" rows="2" required>{input.summary}</textarea>
+        <textarea
+          id="summary"
+          name="summary"
+          rows="2"
+          required
+          minlength="20"
+          maxlength="200"
+          data-count
+          aria-invalid={errorFor('summary') ? 'true' : undefined}
+          aria-describedby={describedBy('summary')}
+        >{input.summary}</textarea>
         <span class="field__hint">
           Unha ou dúas liñas, entre 20 e 200 caracteres. É o que se le na tarxeta e o que sae
           en Google.
         </span>
-        {errorFor('summary') && <span class="field__error">{errorFor('summary')}</span>}
+        {errorFor('summary') && <span class="field__error" id="err-summary">{errorFor('summary')}</span>}
       </p>
 
       <p class="field">
-        <label for="body">Texto longo</label>
+        <label for="body">Texto longo <span class="optional">opcional</span></label>
         <textarea id="body" name="body" rows="8">{input.body}</textarea>
         <span class="field__hint">
           Dous ou tres parágrafos: quen é, que fai e como traballa.
@@ -280,6 +436,12 @@ function emptyPiece(): PieceInput {
 
     <section class="group">
       <h2>Foto de perfil</h2>
+
+      <p class="group__hint">
+        Vale unha foto do artesán ou do seu obradoiro.{' '}
+        <strong>Non fai falla que sexa pequena:</strong>{' '}
+        o navegador encóllea só antes de enviala, e verás aquí mesmo como queda.
+      </p>
 
       {
         input.photo && (
@@ -291,77 +453,164 @@ function emptyPiece(): PieceInput {
 
       <p class="field">
         <label for="photoUpload">Imaxe</label>
-        <input type="file" id="photoUpload" name="photoUpload" accept="image/*" />
+        <input
+          type="file"
+          id="photoUpload"
+          name="photoUpload"
+          accept="image/jpeg,image/png,image/webp,image/avif"
+          data-shrink="1600"
+          aria-invalid={errorFor('photoUpload') ? 'true' : undefined}
+          aria-describedby={describedBy('photoUpload')}
+        />
         <input type="hidden" name="photo" value={input.photo} />
-        <span class="field__hint">Mellor vertical. Recórtase a 4:5. Máximo 8 MB.</span>
-        {errorFor('photoUpload') && <span class="field__error">{errorFor('photoUpload')}</span>}
-        {errorFor('upload') && <span class="field__error">{errorFor('upload')}</span>}
+        <span class="field__hint">
+          JPG, PNG, WEBP ou AVIF. Mellor vertical: recórtase a <strong>4:5</strong>, así que o
+          importante ten que quedar no centro.
+        </span>
+        {errorFor('photoUpload') && <span class="field__error" id="err-photoUpload">{errorFor('photoUpload')}</span>}
+        {errorFor('upload') && <span class="field__error" id="err-upload">{errorFor('upload')}</span>}
       </p>
 
       <p class="field">
         <label for="photoAlt">Que se ve na foto</label>
-        <textarea id="photoAlt" name="photoAlt" rows="2" required>{input.photoAlt}</textarea>
+        <textarea
+          id="photoAlt"
+          name="photoAlt"
+          rows="2"
+          required
+          minlength="15"
+          aria-invalid={errorFor('photoAlt') ? 'true' : undefined}
+          aria-describedby={describedBy('photoAlt')}
+        >{input.photoAlt}</textarea>
         <span class="field__hint">
-          Para quen non pode vela. Describe o que aparece; non repitas o nome.
+          Para quen non pode vela: un lector de pantalla lea isto en voz alta. Describe o que
+          aparece e non repitas o nome. Por exemplo: «unha muller xunto a unha impresora 3D no
+          seu obradoiro».
         </span>
-        {errorFor('photoAlt') && <span class="field__error">{errorFor('photoAlt')}</span>}
+        {errorFor('photoAlt') && <span class="field__error" id="err-photoAlt">{errorFor('photoAlt')}</span>}
       </p>
     </section>
 
     <section class="group">
       <h2>Como contactar</h2>
 
+      <p class="group__hint">
+        <strong>Chega con unha destas tres: correo, teléfono ou WhatsApp.</strong> As demais son
+        opcionais. O que deixes baleiro non sae na web: non queda un oco nin un botón roto,
+        simplemente non está.
+      </p>
+      {errorFor('contact') && <p class="field__error" id="err-contact">{errorFor('contact')}</p>}
+
       <p class="field">
         <label for="email">Correo</label>
-        <input type="email" id="email" name="email" value={input.email} required />
-        {errorFor('email') && <span class="field__error">{errorFor('email')}</span>}
+        <input
+          type="email"
+          id="email"
+          name="email"
+          value={input.email}
+          placeholder="nome@exemplo.gal"
+          aria-invalid={errorFor('email') ? 'true' : undefined}
+          aria-describedby={describedBy('email')}
+        />
+        {errorFor('email') && <span class="field__error" id="err-email">{errorFor('email')}</span>}
       </p>
 
       <div class="two">
         <p class="field">
           <label for="phone">Teléfono</label>
-          <input type="tel" id="phone" name="phone" value={input.phone} placeholder="+34981000000" />
-          <span class="field__hint">Con prefixo e sen espazos.</span>
-          {errorFor('phone') && <span class="field__error">{errorFor('phone')}</span>}
+          <input
+            type="tel"
+            id="phone"
+            name="phone"
+            value={input.phone}
+            placeholder="+34981234567"
+            aria-invalid={errorFor('phone') ? 'true' : undefined}
+            aria-describedby={describedBy('phone')}
+          />
+          <span class="field__hint">Co prefixo +34 e todo seguido, sen espazos.</span>
+          {errorFor('phone') && <span class="field__error" id="err-phone">{errorFor('phone')}</span>}
         </p>
 
         <p class="field">
           <label for="whatsapp">WhatsApp</label>
-          <input type="tel" id="whatsapp" name="whatsapp" value={input.whatsapp} placeholder="+34600000000" />
-          {errorFor('whatsapp') && <span class="field__error">{errorFor('whatsapp')}</span>}
+          <input
+            type="tel"
+            id="whatsapp"
+            name="whatsapp"
+            value={input.whatsapp}
+            placeholder="+34600123456"
+            aria-invalid={errorFor('whatsapp') ? 'true' : undefined}
+            aria-describedby={describedBy('whatsapp')}
+          />
+          <span class="field__hint">Pode ser o mesmo número do teléfono.</span>
+          {errorFor('whatsapp') && <span class="field__error" id="err-whatsapp">{errorFor('whatsapp')}</span>}
         </p>
       </div>
 
       <div class="two">
         <p class="field">
-          <label for="website">Páxina web</label>
-          <input type="url" id="website" name="website" value={input.website} />
-          {errorFor('website') && <span class="field__error">{errorFor('website')}</span>}
+          <label for="website">Páxina web <span class="optional">opcional</span></label>
+          <input
+            type="url"
+            id="website"
+            name="website"
+            value={input.website}
+            placeholder="https://"
+            aria-invalid={errorFor('website') ? 'true' : undefined}
+            aria-describedby={describedBy('website')}
+          />
+          {errorFor('website') && <span class="field__error" id="err-website">{errorFor('website')}</span>}
         </p>
 
         <p class="field">
-          <label for="instagram">Instagram</label>
-          <input type="url" id="instagram" name="instagram" value={input.instagram} />
-          {errorFor('instagram') && <span class="field__error">{errorFor('instagram')}</span>}
+          <label for="instagram">Instagram <span class="optional">opcional</span></label>
+          <input
+            type="url"
+            id="instagram"
+            name="instagram"
+            value={input.instagram}
+            placeholder="https://instagram.com/"
+            aria-invalid={errorFor('instagram') ? 'true' : undefined}
+            aria-describedby={describedBy('instagram')}
+          />
+          {errorFor('instagram') && <span class="field__error" id="err-instagram">{errorFor('instagram')}</span>}
         </p>
       </div>
 
       <p class="field">
-        <label for="address">Enderezo do obradoiro</label>
-        <input type="text" id="address" name="address" value={input.address} required />
-        {errorFor('address') && <span class="field__error">{errorFor('address')}</span>}
+        <label for="address">Enderezo do obradoiro <span class="optional">opcional</span></label>
+        <input
+          type="text"
+          id="address"
+          name="address"
+          value={input.address}
+          aria-invalid={errorFor('address') ? 'true' : undefined}
+          aria-describedby={describedBy('address')}
+        />
+        <span class="field__hint">
+          Déixao baleiro se traballa na casa ou prefire non dicir onde.
+        </span>
+        {errorFor('address') && <span class="field__error" id="err-address">{errorFor('address')}</span>}
       </p>
 
       <div class="two">
         <p class="field">
-          <label for="directions">Como chegar</label>
-          <input type="text" id="directions" name="directions" value={input.directions} />
+          <label for="directions">Como chegar <span class="optional">opcional</span></label>
+          <input type="text" id="directions" name="directions" value={input.directions} placeholder="Detrás da lonxa" />
         </p>
 
         <p class="field">
-          <label for="mapUrl">Ligazón a un mapa</label>
-          <input type="url" id="mapUrl" name="mapUrl" value={input.mapUrl} />
-          {errorFor('mapUrl') && <span class="field__error">{errorFor('mapUrl')}</span>}
+          <label for="mapUrl">Ligazón a un mapa <span class="optional">opcional</span></label>
+          <input
+            type="url"
+            id="mapUrl"
+            name="mapUrl"
+            value={input.mapUrl}
+            placeholder="https://"
+            aria-invalid={errorFor('mapUrl') ? 'true' : undefined}
+            aria-describedby={describedBy('mapUrl')}
+          />
+          {errorFor('mapUrl') && <span class="field__error" id="err-mapUrl">{errorFor('mapUrl')}</span>}
         </p>
       </div>
 
@@ -375,10 +624,10 @@ function emptyPiece(): PieceInput {
     <section class="group">
       <h2>Pezas</h2>
       <p class="group__hint">
-        Polo menos unha. Cada peza leva unha foto cadrada, un título, unha descrición curta e un
-        prezo (ou nada, e porá «Consultar»).
+        Polo menos unha. De cada peza fan falla <strong>foto, título e a descrición da foto</strong>;
+        a descrición da peza e o prezo son opcionais. As fotos recórtanse en <strong>cadrado</strong>.
       </p>
-      {errorFor('pieces') && <p class="field__error">{errorFor('pieces')}</p>}
+      {errorFor('pieces') && <p class="field__error" id="err-pieces">{errorFor('pieces')}</p>}
 
       <div id="pieces">
         {
@@ -388,44 +637,137 @@ function emptyPiece(): PieceInput {
 
               <p class="field">
                 <label for={`piece-${i}-title`}>Título</label>
-                <input type="text" id={`piece-${i}-title`} name={`piece-${i}-title`} value={piece.title} />
-                {errorFor(`pieces.${i}.title`) && <span class="field__error">{errorFor(`pieces.${i}.title`)}</span>}
+                <input
+                  type="text"
+                  id={`piece-${i}-title`}
+                  name={`piece-${i}-title`}
+                  value={piece.title}
+                  placeholder="Polbo articulado"
+                  aria-invalid={errorFor(`pieces.${i}.title`) ? 'true' : undefined}
+                  aria-describedby={describedBy(`pieces.${i}.title`)}
+                />
+                {errorFor(`pieces.${i}.title`) && <span class="field__error" id={`err-pieces-${i}-title`}>{errorFor(`pieces.${i}.title`)}</span>}
               </p>
 
               {piece.image && <p class="current">Agora hai: <code>{piece.image}</code></p>}
 
               <p class="field">
                 <label for={`piece-${i}-upload`}>Foto</label>
-                <input type="file" id={`piece-${i}-upload`} name={`piece-${i}-upload`} accept="image/*" />
+                <input
+                  type="file"
+                  id={`piece-${i}-upload`}
+                  name={`piece-${i}-upload`}
+                  accept="image/jpeg,image/png,image/webp,image/avif"
+                  data-shrink="1200"
+                  aria-invalid={errorFor(`pieces.${i}.upload`) ? 'true' : undefined}
+                  aria-describedby={describedBy(`pieces.${i}.upload`)}
+                />
                 <input type="hidden" name={`piece-${i}-image`} value={piece.image} />
-                {errorFor(`pieces.${i}.upload`) && <span class="field__error">{errorFor(`pieces.${i}.upload`)}</span>}
+                <span class="field__hint">JPG, PNG, WEBP ou AVIF. Recórtase en cadrado.</span>
+                {errorFor(`pieces.${i}.upload`) && <span class="field__error" id={`err-pieces-${i}-upload`}>{errorFor(`pieces.${i}.upload`)}</span>}
               </p>
 
               <p class="field">
                 <label for={`piece-${i}-alt`}>Que se ve na foto</label>
-                <textarea id={`piece-${i}-alt`} name={`piece-${i}-alt`} rows="2">{piece.alt}</textarea>
-                {errorFor(`pieces.${i}.alt`) && <span class="field__error">{errorFor(`pieces.${i}.alt`)}</span>}
+                <textarea
+                  id={`piece-${i}-alt`}
+                  name={`piece-${i}-alt`}
+                  rows="2"
+                  aria-invalid={errorFor(`pieces.${i}.alt`) ? 'true' : undefined}
+                  aria-describedby={describedBy(`pieces.${i}.alt`)}
+                >{piece.alt}</textarea>
+                <span class="field__hint">Para quen non pode vela. Polo menos 15 caracteres.</span>
+                {errorFor(`pieces.${i}.alt`) && <span class="field__error" id={`err-pieces-${i}-alt`}>{errorFor(`pieces.${i}.alt`)}</span>}
               </p>
 
+              <fieldset class="views">
+                <legend>Outros ángulos <span class="optional">opcional</span></legend>
+                <p class="field__hint views__hint">
+                  Ata dúas fotos máis da mesma peza, por detrás, de lado ou en uso. Na ficha
+                  aparecen uns números debaixo da foto para pasar dunha a outra.
+                </p>
+
+                {
+                  piece.views.map((view, v) => (
+                    <div class="view">
+                      {view.image && <p class="current">Agora hai: <code>{view.image}</code></p>}
+                      <p class="field">
+                        <label for={`piece-${i}-view-${v}-upload`}>Foto {v + 2}</label>
+                        <input
+                          type="file"
+                          id={`piece-${i}-view-${v}-upload`}
+                          name={`piece-${i}-view-${v}-upload`}
+                          accept="image/jpeg,image/png,image/webp,image/avif"
+                          data-shrink="1000"
+                          aria-invalid={errorFor(`pieces.${i}.views.${v}.upload`) ? 'true' : undefined}
+                          aria-describedby={describedBy(`pieces.${i}.views.${v}.upload`)}
+                        />
+                        <input type="hidden" name={`piece-${i}-view-${v}-image`} value={view.image} />
+                        {errorFor(`pieces.${i}.views.${v}.upload`) && (
+                          <span class="field__error" id={`err-pieces-${i}-views-${v}-upload`}>
+                            {errorFor(`pieces.${i}.views.${v}.upload`)}
+                          </span>
+                        )}
+                      </p>
+                      <p class="field">
+                        <label for={`piece-${i}-view-${v}-alt`}>Que se ve <span class="optional">opcional</span></label>
+                        <input
+                          type="text"
+                          id={`piece-${i}-view-${v}-alt`}
+                          name={`piece-${i}-view-${v}-alt`}
+                          value={view.alt}
+                        />
+                        <span class="field__hint">Se o deixas baleiro, a web escribe «{piece.title || 'A peza'}, vista {v + 2}».</span>
+                      </p>
+                    </div>
+                  ))
+                }
+              </fieldset>
+
               <p class="field">
-                <label for={`piece-${i}-description`}>Descrición</label>
-                <textarea id={`piece-${i}-description`} name={`piece-${i}-description`} rows="3">{piece.description}</textarea>
-                {errorFor(`pieces.${i}.description`) && <span class="field__error">{errorFor(`pieces.${i}.description`)}</span>}
+                <label for={`piece-${i}-description`}>Descrición <span class="optional">opcional</span></label>
+                <textarea
+                  id={`piece-${i}-description`}
+                  name={`piece-${i}-description`}
+                  rows="3"
+                  aria-invalid={errorFor(`pieces.${i}.description`) ? 'true' : undefined}
+                  aria-describedby={describedBy(`pieces.${i}.description`)}
+                >{piece.description}</textarea>
+                <span class="field__hint">Material, tamaño, de que vai.</span>
+                {errorFor(`pieces.${i}.description`) && <span class="field__error" id={`err-pieces-${i}-description`}>{errorFor(`pieces.${i}.description`)}</span>}
               </p>
 
               <div class="two">
                 <p class="field">
-                  <label for={`piece-${i}-price`}>Prezo en euros</label>
-                  <input type="text" inputmode="decimal" id={`piece-${i}-price`} name={`piece-${i}-price`} value={piece.price} />
-                  <span class="field__hint">Baleiro = «Consultar».</span>
-                  {errorFor(`pieces.${i}.price`) && <span class="field__error">{errorFor(`pieces.${i}.price`)}</span>}
+                  <label for={`piece-${i}-price`}>Prezo en euros <span class="optional">opcional</span></label>
+                  <input
+                    type="text"
+                    inputmode="decimal"
+                    id={`piece-${i}-price`}
+                    name={`piece-${i}-price`}
+                    value={piece.price}
+                    placeholder="25"
+                    aria-invalid={errorFor(`pieces.${i}.price`) ? 'true' : undefined}
+                    aria-describedby={describedBy(`pieces.${i}.price`)}
+                  />
+                  <span class="field__hint">Só o número. Baleiro = «Consultar».</span>
+                  {errorFor(`pieces.${i}.price`) && <span class="field__error" id={`err-pieces-${i}-price`}>{errorFor(`pieces.${i}.price`)}</span>}
                 </p>
 
                 <p class="field">
                   <label for={`piece-${i}-id`}>Código</label>
-                  <input type="text" id={`piece-${i}-id`} name={`piece-${i}-id`} value={piece.id} placeholder="xerase só" />
-                  <span class="field__hint">Únese coas traducións. Non o cambies despois.</span>
-                  {errorFor(`pieces.${i}.id`) && <span class="field__error">{errorFor(`pieces.${i}.id`)}</span>}
+                  <input
+                    type="text"
+                    id={`piece-${i}-id`}
+                    name={`piece-${i}-id`}
+                    value={piece.id}
+                    placeholder="xérase só"
+                    readonly={Boolean(piece.id)}
+                    aria-invalid={errorFor(`pieces.${i}.id`) ? 'true' : undefined}
+                    aria-describedby={describedBy(`pieces.${i}.id`)}
+                  />
+                  <span class="field__hint">Xérase só a partir do título. Non o cambies despois: é o que une a peza coas súas traducións.</span>
+                  {errorFor(`pieces.${i}.id`) && <span class="field__error" id={`err-pieces-${i}-id`}>{errorFor(`pieces.${i}.id`)}</span>}
                 </p>
               </div>
             </fieldset>
@@ -453,6 +795,148 @@ function emptyPiece(): PieceInput {
 </Admin>
 
 <script>
+  /**
+   * Photographs are shrunk in the browser before they are sent.
+   *
+   * Netlify buffers the whole request and caps it at 6 MB, and a binary
+   * body travels base64-encoded, which costs about a third more: roughly
+   * 4.5 MB for every photograph in the form together. Four photographs
+   * straight off a phone are three times that, so the save used to fail
+   * with nothing useful to show for it.
+   *
+   * Re-encoding here also settles the format question. WebP keeps
+   * transparency, so a logo survives it, and the site's image pipeline
+   * reads it natively.
+   */
+  const MAX_SIDE_FALLBACK = 1600;
+  const QUALITY = 0.82;
+
+  const form = document.querySelector('form.form') as HTMLFormElement | null;
+  const submitButton = form?.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+  let pending = 0;
+
+  function statusFor(input: HTMLInputElement): HTMLElement {
+    const existing = input.parentElement?.querySelector('[data-status]') as HTMLElement | null;
+    if (existing) return existing;
+    const node = document.createElement('span');
+    node.dataset.status = '';
+    node.className = 'shot';
+    input.insertAdjacentElement('afterend', node);
+    return node;
+  }
+
+  async function encode(canvas: HTMLCanvasElement, type: string): Promise<Blob | null> {
+    return new Promise((resolve) => canvas.toBlob(resolve, type, QUALITY));
+  }
+
+  async function shrink(file: File, maxSide: number): Promise<File | null> {
+    if (typeof createImageBitmap !== 'function') return null;
+
+    // Throws for a format this browser cannot decode - a HEIC anywhere but
+    // Safari, mostly - which is what the caller reports.
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+
+    const context = canvas.getContext('2d');
+    if (!context) {
+      bitmap.close();
+      return null;
+    }
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+
+    const blob = (await encode(canvas, 'image/webp')) ?? (await encode(canvas, 'image/jpeg'));
+    if (!blob) return null;
+
+    const extension = blob.type === 'image/webp' ? 'webp' : 'jpg';
+    const base = file.name.replace(/\.[^.]+$/, '') || 'foto';
+    return new File([blob], `${base}.${extension}`, { type: blob.type });
+  }
+
+  async function handlePhoto(input: HTMLInputElement) {
+    const status = statusFor(input);
+    const file = input.files?.[0];
+
+    if (!file) {
+      status.className = 'shot';
+      status.replaceChildren();
+      return;
+    }
+
+    pending += 1;
+    if (submitButton) submitButton.disabled = true;
+    status.className = 'shot';
+    status.replaceChildren(document.createTextNode('Preparando a foto…'));
+
+    try {
+      const compact = await shrink(file, Number(input.dataset.shrink) || MAX_SIDE_FALLBACK);
+      if (!compact) throw new Error('unsupported');
+
+      const transfer = new DataTransfer();
+      transfer.items.add(compact);
+      input.files = transfer.files;
+
+      const thumb = document.createElement('img');
+      thumb.className = 'shot__thumb';
+      thumb.alt = '';
+      thumb.src = URL.createObjectURL(compact);
+
+      const words = document.createElement('span');
+      words.textContent = `Lista para subir · ${Math.round(compact.size / 1024)} KB`;
+
+      status.className = 'shot shot--ok';
+      status.replaceChildren(thumb, words);
+    } catch {
+      status.className = 'shot shot--bad';
+      status.replaceChildren(
+        document.createTextNode(
+          /\.hei[cf]$/i.test(file.name)
+            ? 'Este navegador non sabe abrir os HEIC do iPhone. No iPhone: Axustes › Cámara › Formatos › «Máis compatible». Ou mándache a foto por WhatsApp e sobe a que chega, que xa vén en JPG.'
+            : 'Non puiden abrir esta imaxe. Proba cunha JPG ou PNG.',
+        ),
+      );
+      input.value = '';
+    } finally {
+      pending -= 1;
+      if (submitButton && pending === 0) submitButton.disabled = false;
+    }
+  }
+
+  form?.addEventListener('change', (event) => {
+    const target = event.target;
+    if (target instanceof HTMLInputElement && target.type === 'file') void handlePhoto(target);
+  });
+
+  // Saving mid-conversion would send the original, which is the very thing
+  // that does not fit.
+  form?.addEventListener('submit', (event) => {
+    if (pending > 0) event.preventDefault();
+  });
+
+  // Coming back from a rejected save: say so where the person is looking.
+  document.getElementById('errors')?.focus();
+
+  // The summary has a hard 20-200 range, so show the count rather than let
+  // someone find out by being bounced.
+  const summary = document.getElementById('summary') as HTMLTextAreaElement | null;
+  if (summary) {
+    const count = document.createElement('span');
+    count.className = 'count';
+    summary.insertAdjacentElement('afterend', count);
+
+    const update = () => {
+      const length = summary.value.trim().length;
+      count.textContent = `${length} / 200`;
+      count.classList.toggle('count--bad', length > 0 && (length < 20 || length > 200));
+    };
+    summary.addEventListener('input', update);
+    update();
+  }
+
   // Adding a piece is the one thing the form cannot do on its own. Without
   // JavaScript you still get every row that already exists plus an empty one,
   // so nothing is unreachable - you just save twice to add two pieces.
@@ -470,16 +954,23 @@ function emptyPiece(): PieceInput {
 
       const copy = last.cloneNode(true) as HTMLElement;
 
-      copy.querySelectorAll('legend').forEach((el) => (el.textContent = `Peza ${index + 1}`));
-      copy.querySelectorAll('.current, .field__error').forEach((el) => el.remove());
+      // Only the row's own legend: the nested "Outros ángulos" one inside
+      // it must keep its name.
+      const legend = copy.querySelector(':scope > legend');
+      if (legend) legend.textContent = `Peza ${index + 1}`;
+      copy.querySelectorAll('.current, .field__error, [data-status]').forEach((el) => el.remove());
 
       copy.querySelectorAll('input, textarea').forEach((el) => {
         const field = el as HTMLInputElement | HTMLTextAreaElement;
         const name = field.name.replace(/^piece-\d+-/, `piece-${index}-`);
         field.name = name;
         if (field.id) field.id = name;
-        if (field instanceof HTMLInputElement && field.type === 'file') field.value = '';
-        else field.value = '';
+        field.value = '';
+        // The code field is locked on a piece that already has one; a fresh
+        // row has none yet, so it has to be typeable again.
+        if (field instanceof HTMLInputElement) field.readOnly = false;
+        field.removeAttribute('aria-invalid');
+        field.removeAttribute('aria-describedby');
       });
 
       copy.querySelectorAll('label').forEach((label) => {
@@ -518,6 +1009,32 @@ function emptyPiece(): PieceInput {
     border-inline-start: 3px solid var(--color-buoy);
     background-color: rgb(184 67 26 / 0.08);
     font-size: var(--step--1);
+  }
+
+  .alert:focus-visible {
+    outline: var(--focus-ring, 2px solid currentColor);
+    outline-offset: 3px;
+  }
+
+  .alert__lead {
+    line-height: var(--leading-body);
+  }
+
+  .alert__list {
+    margin-block-start: var(--space-2xs);
+    padding-inline-start: 1.1em;
+    display: grid;
+    gap: var(--space-3xs);
+    line-height: var(--leading-snug);
+  }
+
+  .alert__list li {
+    list-style: disc;
+  }
+
+  .alert__list a {
+    font-weight: var(--weight-semibold);
+    color: var(--color-buoy-deep);
   }
 
   .form {
@@ -612,6 +1129,71 @@ function emptyPiece(): PieceInput {
     font-size: var(--step--2);
     font-weight: var(--weight-semibold);
     color: var(--color-buoy-deep);
+    line-height: var(--leading-snug);
+  }
+
+  /* Marks what can be left alone. Marking the required ones instead would
+     put a star on nearly every field, which tells nobody anything. */
+  .optional {
+    margin-inline-start: 0.4em;
+    padding: 0.1em 0.45em;
+    border-radius: 1em;
+    background-color: var(--color-shell);
+    font-size: var(--step--2);
+    font-weight: var(--weight-regular);
+    color: var(--text-muted);
+    text-transform: lowercase;
+    letter-spacing: 0.02em;
+  }
+
+  [aria-invalid='true'] {
+    border-color: var(--color-buoy) !important;
+  }
+
+  /* What happened to the photograph that was just chosen: it is shrunk in
+     the browser, and that is invisible unless it is said out loud.
+
+     These elements are created by the script, so they never carry the
+     scoping attribute Astro adds to the markup and a plain selector would
+     not reach them. Kept inside .form so "global" still means this page. */
+  .form :global(.shot) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2xs);
+    min-height: 1.4em;
+    font-size: var(--step--2);
+    color: var(--text-muted);
+    line-height: var(--leading-snug);
+  }
+
+  .form :global(.shot__thumb) {
+    width: 3rem;
+    height: 3rem;
+    object-fit: cover;
+    border-radius: var(--radius);
+    border: var(--rule);
+    flex-shrink: 0;
+  }
+
+  .form :global(.shot--ok) {
+    color: var(--text-body);
+  }
+
+  .form :global(.shot--bad) {
+    color: var(--color-buoy-deep);
+    font-weight: var(--weight-semibold);
+  }
+
+  .form :global(.count) {
+    justify-self: end;
+    font-size: var(--step--2);
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .form :global(.count--bad) {
+    color: var(--color-buoy-deep);
+    font-weight: var(--weight-semibold);
   }
 
   .current {
@@ -646,13 +1228,38 @@ function emptyPiece(): PieceInput {
     border-radius: var(--radius);
   }
 
-  .piece legend {
+  .piece > legend {
     padding-inline: var(--space-2xs);
     font-size: var(--step--2);
     font-weight: var(--weight-semibold);
     letter-spacing: var(--tracking-label);
     text-transform: uppercase;
     color: var(--color-buoy);
+  }
+
+  /* The extra angles sit inside the piece, visibly subordinate to its
+     main photograph rather than looking like three equal slots. */
+  .views {
+    margin-block-start: var(--space-m);
+    padding: 0 0 0 var(--space-m);
+    border: 0;
+    border-inline-start: var(--rule);
+  }
+
+  .views > legend {
+    padding: 0;
+    font-size: var(--step--1);
+    font-weight: var(--weight-medium);
+  }
+
+  .views__hint {
+    margin-block-start: var(--space-3xs);
+  }
+
+  .view + .view {
+    margin-block-start: var(--space-s);
+    padding-block-start: var(--space-s);
+    border-block-start: var(--rule);
   }
 
   .actions {

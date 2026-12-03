@@ -59,6 +59,11 @@ const contactLinks = [
   },
 ].filter(Boolean) as { key: string; href: string; label: string; value: string }[];
 
+/** The whole location block goes away when nothing in it was filled in. */
+const hasLocation = Boolean(
+  artisan.location.address || artisan.location.directions || artisan.location.mapUrl,
+);
+
 /**
  * Structured data, so a search engine understands this is a local business
  * with a phone number rather than a blog post.
@@ -66,9 +71,11 @@ const contactLinks = [
 const jsonLd = {
   '@context': 'https://schema.org',
   '@type': 'LocalBusiness',
-  name: artisan.workshop,
+  name: artisan.workshop ?? artisan.name,
   description: artisan.summary,
-  address: { '@type': 'PostalAddress', streetAddress: artisan.location.address },
+  ...(artisan.location.address
+    ? { address: { '@type': 'PostalAddress', streetAddress: artisan.location.address } }
+    : {}),
   ...(artisan.contact.phone ? { telephone: artisan.contact.phone } : {}),
   ...(artisan.contact.email ? { email: artisan.contact.email } : {}),
   ...(artisan.contact.website ? { url: artisan.contact.website } : {}),
@@ -80,7 +87,7 @@ const jsonLd = {
   locale={locale}
   page="artisans"
   slug={artisan.slug}
-  title={`${artisan.name} · ${artisan.workshop} — Feito en Malpica`}
+  title={`${artisan.name}${artisan.workshop ? ` · ${artisan.workshop}` : ''} — Feito en Malpica`}
   description={artisan.summary}
   type="profile"
 >
@@ -106,7 +113,7 @@ const jsonLd = {
       <div class="profile__body">
         <p class="profile__craft">{craftLabel}</p>
         <h1>{artisan.name}</h1>
-        <p class="profile__workshop">{artisan.workshop}</p>
+        {artisan.workshop && <p class="profile__workshop">{artisan.workshop}</p>}
         <p class="profile__summary">{artisan.summary}</p>
 
         <div class="prose profile__prose">
@@ -148,18 +155,22 @@ const jsonLd = {
           }
 
           <dl class="contact__facts">
-            <div>
-              <dt>{t('artisan.location')}</dt>
-              <dd>
-                {artisan.location.address}
-                {artisan.location.directions && <span class="contact__directions">{artisan.location.directions}</span>}
-                {
-                  artisan.location.mapUrl && (
-                    <a href={artisan.location.mapUrl} rel="noopener">{t('artisan.map')}</a>
-                  )
-                }
-              </dd>
-            </div>
+            {
+              hasLocation && (
+                <div>
+                  <dt>{t('artisan.location')}</dt>
+                  <dd>
+                    {artisan.location.address}
+                    {artisan.location.directions && <span class="contact__directions">{artisan.location.directions}</span>}
+                    {
+                      artisan.location.mapUrl && (
+                        <a href={artisan.location.mapUrl} rel="noopener">{t('artisan.map')}</a>
+                      )
+                    }
+                  </dd>
+                </div>
+              )
+            }
             <div>
               <dt>{t('artisan.terms')}</dt>
               <dd>
@@ -178,8 +189,14 @@ const jsonLd = {
       <ul class="pieces__list" role="list">
         {
           artisan.pieces.map((piece) => (
-            <li class="piece">
-              <div class="piece__media">
+            <li class="piece" data-piece>
+              {/*
+                The first photograph is the one that represents the piece
+                everywhere; the rest are other angles. The script below
+                turns them into a small gallery. With no script every
+                photograph simply shows, stacked, which reads fine.
+              */}
+              <div class="piece__media" data-frames>
                 <Image
                   src={piece.image}
                   alt={piece.alt}
@@ -188,12 +205,43 @@ const jsonLd = {
                   loading="lazy"
                   decoding="async"
                 />
+                {
+                  piece.views.map((view, index) => (
+                    <Image
+                      src={view.src}
+                      alt={view.alt || t('artisan.viewOf', { title: piece.title, number: index + 2 })}
+                      widths={[400, 600, 800]}
+                      sizes="(min-width: 64em) 22rem, (min-width: 40em) 45vw, 92vw"
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  ))
+                }
               </div>
+
+              {
+                piece.views.length > 0 && (
+                  <div class="piece__views" data-views hidden>
+                    <button type="button" data-view="0" aria-current="true">
+                      <span class="visually-hidden">{t('artisan.viewSwitch', { title: piece.title, number: 1 })}</span>
+                      <span aria-hidden="true">1</span>
+                    </button>
+                    {piece.views.map((_, index) => (
+                      <button type="button" data-view={String(index + 1)}>
+                        <span class="visually-hidden">
+                          {t('artisan.viewSwitch', { title: piece.title, number: index + 2 })}
+                        </span>
+                        <span aria-hidden="true">{index + 2}</span>
+                      </button>
+                    ))}
+                  </div>
+                )
+              }
               <h3 class="piece__title">{piece.title}</h3>
               <p class="piece__price">
                 {piece.price === null ? t('artisan.priceOnRequest') : formatPrice(piece.price, locale)}
               </p>
-              <p class="piece__description">{piece.description}</p>
+              {piece.description && <p class="piece__description">{piece.description}</p>}
             </li>
           ))
         }
@@ -408,6 +456,8 @@ const jsonLd = {
     overflow: hidden;
     border-radius: var(--radius);
     background-color: var(--color-shell);
+    display: grid;
+    gap: var(--space-3xs);
   }
 
   .piece__media img {
@@ -419,6 +469,53 @@ const jsonLd = {
 
   .piece:hover .piece__media img {
     transform: scale(1.03);
+  }
+
+  /* With the script running, every frame sits in the same cell and only
+     one is shown. Without it the grid above stacks them, which is a
+     longer page but never a broken one. */
+  .piece__media[data-ready] {
+    gap: 0;
+  }
+
+  .piece__media[data-ready] img {
+    grid-area: 1 / 1;
+  }
+
+  .piece__media[data-ready] img[hidden] {
+    display: none;
+  }
+
+  .piece__views {
+    display: flex;
+    gap: var(--space-3xs);
+    margin-block-start: var(--space-2xs);
+  }
+
+  .piece__views button {
+    inline-size: 1.75rem;
+    block-size: 1.75rem;
+    padding: 0;
+    border: var(--rule);
+    border-radius: 50%;
+    background-color: transparent;
+    font-family: inherit;
+    font-size: var(--step--2);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: border-color var(--duration-fast) var(--ease-out);
+  }
+
+  .piece__views button:hover {
+    border-color: var(--color-ink);
+    color: var(--color-ink);
+  }
+
+  .piece__views button[aria-current='true'] {
+    border-color: var(--color-buoy);
+    background-color: var(--color-buoy);
+    color: var(--color-foam);
   }
 
   .piece__title {
@@ -440,3 +537,36 @@ const jsonLd = {
     color: var(--color-ink-soft);
   }
 </style>
+
+<script>
+  /**
+   * Turns a piece's stacked photographs into one frame with numbered
+   * buttons under it.
+   *
+   * The markup ships every photograph visible and the buttons hidden, so a
+   * page without JavaScript shows all the angles rather than losing them.
+   * Only once this runs does it become a gallery.
+   */
+  for (const piece of document.querySelectorAll('[data-piece]')) {
+    const frames = piece.querySelector('[data-frames]');
+    const switcher = piece.querySelector('[data-views]');
+    if (!(frames instanceof HTMLElement) || !(switcher instanceof HTMLElement)) continue;
+
+    const images = [...frames.querySelectorAll('img')];
+    const buttons = [...switcher.querySelectorAll('button')];
+    if (images.length < 2 || buttons.length !== images.length) continue;
+
+    const show = (index: number) => {
+      images.forEach((image, i) => (image.hidden = i !== index));
+      buttons.forEach((button, i) =>
+        button.setAttribute('aria-current', i === index ? 'true' : 'false'),
+      );
+    };
+
+    frames.dataset.ready = '';
+    switcher.hidden = false;
+    show(0);
+
+    buttons.forEach((button, index) => button.addEventListener('click', () => show(index)));
+  }
+</script>

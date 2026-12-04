@@ -6,7 +6,7 @@ featured: true
 order: 99
 summary: "Impresión 3D:  figuras, fotos, mascaras e todo o que se che ocurra"
 photo:
-  src: perfil.jpg
+  src: naria3d.webp
   alt: Logo de NARIA3D
 location:
   address: Malpica de Bergantiños
@@ -19,11 +19,14 @@ commissions: true
 shipping: false
 pieces:
   - id: balealugris
-    image: pulpo-articulado.jpg
+    image: balea-lugris-muelle.webp
     alt: Un dos simbolos representativos de Malpica
     title: Balea Lugrís
     description: Réplica da balea de Lugrís situada na entrada do porto
     price: null
+    views:
+      - src: baleas.webp
+        alt: A balea de lugris e a sua replica impres
   - id: hollow-knight-grande
     image: hollow-knight-grande.jpg
     alt: Figura branca e negra do Cabaleiro Oco cunha capa azul, cun aguillón na man, sobre unha base de rocha gris.

@@ -95,7 +95,7 @@ token:
 | --- | --- |
 | `GITHUB_TOKEN` | El token que acabas de generar |
 | `GITHUB_REPO` | `macedo-rodrigo/feito-en-malpica` |
-| `GITHUB_BRANCH` | Opcional. Por defecto `main`. |
+| `GITHUB_BRANCH` | La rama en la que guarda el panel. En Netlify tiene **un valor por contexto**: `main` en *Production* y `dev` en *Branch deploys* y *Deploy Previews*. Ver [El entorno de pruebas](#el-entorno-de-pruebas-dev). Sin ella, `main`. |
 
 Este token es la llave del repositorio: quien lo tenga puede cambiar el sitio.
 Vive solo en las variables del servidor y nunca llega al navegador.
@@ -122,6 +122,74 @@ npm run dev
 Y abre `http://localhost:4321/admin/`. Todo funciona igual, salvo que
 **guardar escribe en el repositorio de verdad**: si no quieres eso, no pongas
 un token válido y te quedarás en la pantalla de error al guardar.
+
+---
+
+## El entorno de pruebas (`dev`)
+
+Hay dos webs, cada una construida desde su rama:
+
+| | Rama | Dirección | Su panel guarda en |
+| --- | --- | --- | --- |
+| Producción | `main` | https://feitoenmalpica.netlify.app | `main` |
+| Pruebas | `dev` | https://dev--feitoenmalpica.netlify.app | `dev` |
+
+Cada push a una de las dos ramas reconstruye su web en un par de minutos.
+**Las construcciones de pruebas no gastan créditos de Netlify**; cada
+publicación en producción gasta 15, de los 300 al mes del plan gratuito.
+
+Lo que impide que el panel de pruebas toque la web real es `GITHUB_BRANCH`,
+que en Netlify vale `main` en el contexto *Production* y `dev` en *Branch
+deploys* y *Deploy Previews*. **Si alguien la borra o la vuelve a crear para
+todos los contextos a la vez, el panel de pruebas guardaría en `main`**, y
+cada prueba saldría publicada. Se comprueba con:
+
+```bash
+npx netlify env:get GITHUB_BRANCH --context production      # main
+npx netlify env:get GITHUB_BRANCH --context branch-deploy   # dev
+```
+
+`env:import .env` no la toca mientras siga comentada en el `.env`.
+
+### El flujo
+
+1. **Antes de empezar, traer lo que han guardado los artesanos**, que
+   siempre entra por `main`:
+
+   ```bash
+   git switch dev
+   git pull
+   git merge origin/main
+   ```
+
+2. Trabajar y empujar a `dev`. Probarlo en https://dev--feitoenmalpica.netlify.app.
+3. Cuando funciona allí, abrir un pull request de `dev` a `main` y fusionarlo.
+   Eso es lo que publica.
+
+### Las dos reglas
+
+**El contenido va siempre de `main` a `dev`, nunca al revés.** Las fichas las
+escriben los artesanos en producción. Una ficha de prueba creada desde el
+panel de `dev` vive en la rama `dev`, y si viaja a `main` al fusionar, aparece
+en la web real.
+
+Así que **en el pull request, la pestaña *Files changed* no debe tener nada
+bajo `src/content/`.** Si lo tiene, son pruebas: antes de fusionar, devuelve
+el contenido de `dev` al de producción:
+
+```bash
+git switch dev
+git fetch origin
+git restore --source=origin/main --staged --worktree src/content
+git commit -m "Devolver el contenido al de producción"
+git push
+```
+
+`restore` y no `checkout`: `checkout` dejaría en su sitio las fichas que solo
+existen en `dev`, que son justo las de prueba.
+
+**El panel de pruebas usa las mismas cuentas y contraseñas.** A los
+artesanos solo se les da la dirección de producción.
 
 ---
 

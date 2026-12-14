@@ -1,0 +1,1 @@
+Fichero de prueba para la comprobación contenido-intacto. Este PR no se fusiona.

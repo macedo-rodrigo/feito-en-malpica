@@ -188,6 +188,21 @@ git push
 `restore` y no `checkout`: `checkout` dejaría en su sitio las fichas que solo
 existen en `dev`, que son justo las de prueba.
 
+**Esto lo vigila una comprobación automática**,
+[`contenido-intacto.yml`](../.github/workflows/contenido-intacto.yml). En
+cada pull request a `main` aparece *No toca src/content*: verde si no cambia
+ninguna ficha, roja si cambia alguna, con la lista de ficheros y el comando de
+arriba en el resumen.
+
+Si un cambio de código obliga de verdad a tocar las fichas (un campo del
+esquema que cambia de nombre, por ejemplo), se pone la etiqueta
+**`toca-contenido`** al pull request. La comprobación pasa entonces con un
+aviso por fichero, para revisarlos uno a uno.
+
+Es una marca roja, no un candado: el botón de fusionar sigue funcionando. No
+se puede hacer obligatoria con una protección de rama, porque el panel guarda
+haciendo commit directamente en `main` y esa protección le impediría guardar.
+
 **El panel de pruebas usa las mismas cuentas y contraseñas.** A los
 artesanos solo se les da la dirección de producción.
 

@@ -1,0 +1,100 @@
+# Pone en rojo cualquier pull request a main que cambie algo dentro de
+# src/content/.
+#
+# Las fichas las escriben los artesanos desde el panel de producción, que
+# hace commit directamente en main. Un pull request trae código desde dev, y
+# si además trae cambios en src/content/, son pruebas hechas en la web de
+# pruebas o una versión vieja de alguna ficha: fusionarlo pisaría lo que el
+# artesano tiene publicado.
+#
+# Excepción: cuando un cambio de código obliga de verdad a tocar las fichas
+# (por ejemplo, un campo que cambia de nombre en el esquema), se pone la
+# etiqueta `toca-contenido` al pull request. La comprobación pasa con un
+# aviso y sigue listando los ficheros, para que se revisen uno a uno.
+#
+# No es un bloqueo: main no tiene protección de rama, porque el panel escribe
+# en main directamente y una regla de "checks obligatorios" le impediría
+# guardar. Es una marca roja que se ve antes de pulsar el botón.
+
+name: Contenido intacto
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  sin-contenido:
+    name: No toca src/content
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Comprobar los ficheros del pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          PERMITIDO: ${{ contains(github.event.pull_request.labels.*.name, 'toca-contenido') }}
+        run: |
+          set -euo pipefail
+
+          # Los mismos ficheros que la pestaña "Files changed". Un fichero
+          # movido cuenta si estaba dentro o si acaba dentro de src/content/.
+          tocados=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '
+            .[]
+            | select(
+                (.filename | startswith("src/content/"))
+                or ((.previous_filename // "") | startswith("src/content/"))
+              )
+            | "\(.status)\t\(.filename)"')
+
+          if [ -z "$tocados" ]; then
+            echo "Este pull request no cambia nada dentro de src/content/."
+            echo "### Contenido intacto" >> "$GITHUB_STEP_SUMMARY"
+            echo "No cambia ninguna ficha." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          {
+            echo "### Este pull request cambia fichas"
+            echo
+            echo "| Cambio | Fichero |"
+            echo "| --- | --- |"
+            printf '%s\n' "$tocados" | while IFS=$'\t' read -r estado fichero; do
+              echo "| $estado | \`$fichero\` |"
+            done
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$PERMITIDO" = "true" ]; then
+            printf '%s\n' "$tocados" | while IFS=$'\t' read -r estado fichero; do
+              echo "::warning file=$fichero::Cambia una ficha ($estado). Permitido por la etiqueta toca-contenido: revísalo antes de fusionar."
+            done
+            echo "Lleva la etiqueta \`toca-contenido\`: pasa, pero revisa cada fichero de la tabla." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          printf '%s\n' "$tocados" | while IFS=$'\t' read -r estado fichero; do
+            echo "::error file=$fichero::Cambia una ficha ($estado). Las fichas solo se cambian desde el panel de producción."
+          done
+
+          {
+            echo "Las fichas las escriben los artesanos desde el panel de producción."
+            echo "Si esto son pruebas hechas en dev, devuelve el contenido de dev al de producción y vuelve a empujar:"
+            echo
+            echo '```bash'
+            echo 'git switch dev'
+            echo 'git fetch origin'
+            echo 'git restore --source=origin/main --staged --worktree src/content'
+            echo 'git commit -m "Devolver el contenido al de producción"'
+            echo 'git push'
+            echo '```'
+            echo
+            echo "Si el cambio de código obliga de verdad a tocar las fichas, pon la etiqueta \`toca-contenido\` al pull request."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          exit 1

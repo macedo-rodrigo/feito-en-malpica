@@ -37,11 +37,14 @@ pieces:
       - src: ca.webp
         alt: Escultura orixinal
   - id: hollow-knight-pequena
-    image: hollow-knight-pequena.jpg
-    alt: Figura pequena do Cabaleiro Oco cunha capa gris, sobre unha peana redonda negra, sostida na palma da man.
-    title: Figura pequena do Cabaleiro Oco
-    description: A mesma figura en pequeno, coa capa gris e a peana redonda. Cabe na man e pesa case nada.
+    image: fonte-da-nosa-senora-leiloio-malpica-de-bergantinos.webp
+    alt: Imaxen da nosa señora da fonte
+    title: Nosa Señora da fonte
+    description: Imaxen da Nosa Señora da fonte e da saude, parroquia de Leiloio.
     price: null
+    views:
+      - src: fonte-da-nosa-senora-leiloio-malpica-de-bergantinos-1.webp
+        alt: Nosa señora da fonte
 ---
 
 **naria3D** un neno grande divirtindose.Un recordo,un lugar,unha persoa...o que precises. Mediante a impresion 3d facemos unha recreacion dese momento,aparte de calquera cousa que poidas necesitar

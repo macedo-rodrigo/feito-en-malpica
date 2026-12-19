@@ -4,7 +4,7 @@ workshop: naria3D
 craft: 3d-printing
 featured: true
 order: 99
-summary: "Impresión 3D:  figuras, fotos, máscaras e todo o que se che ocurra"
+summary: "Impresión 3D:  figuras, fotos, mascaras e todo o que se che ocurra"
 photo:
   src: naria3d.webp
   alt: Logo de NARIA3D
@@ -28,11 +28,14 @@ pieces:
       - src: baleas.webp
         alt: A balea de lugris e a sua replica impres
   - id: hollow-knight-grande
-    image: hollow-knight-grande.jpg
-    alt: Figura branca e negra do Cabaleiro Oco cunha capa azul, cun aguillón na man, sobre unha base de rocha gris.
-    title: Figura grande do Cabaleiro Oco
-    description: Impresa e pintada a man peza a peza, coa capa azul e o aguillón aparte. Vai sobre unha base de rocha para deixar de pé.
+    image: estatua-costera-con-pedestal-circular-al-ras.webp
+    alt: Figura da escultura da Carrexeira. Homenaxe a muller mariñeira
+    title: Carrexeira
+    description: Figura da escultura da Carrexeira. Homenaxe malpicán a muller mariñeira.
     price: null
+    views:
+      - src: ca.webp
+        alt: Escultura orixinal
   - id: hollow-knight-pequena
     image: hollow-knight-pequena.jpg
     alt: Figura pequena do Cabaleiro Oco cunha capa gris, sobre unha peana redonda negra, sostida na palma da man.

@@ -4,7 +4,7 @@ workshop: naria3D
 craft: 3d-printing
 featured: true
 order: 99
-summary: "Impresión 3D:  figuras, fotos, mascaras e todo o que se che ocurra"
+summary: "Impresión 3D:  figuras, fotos, máscaras e todo o que se che ocurra"
 photo:
   src: naria3d.webp
   alt: Logo de NARIA3D
